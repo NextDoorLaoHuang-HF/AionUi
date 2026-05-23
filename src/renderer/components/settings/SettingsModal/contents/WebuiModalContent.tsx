@@ -96,6 +96,12 @@ const WebuiModalContent: React.FC = () => {
   const [form] = Form.useForm();
   const [usernameForm] = Form.useForm();
 
+  // Hermes Profile 多租户路由配置 / Hermes Profile multi-tenant routing config
+  const [hermesProfile, setHermesProfile] = useState<string | null>(null);
+  const [hermesProfileInput, setHermesProfileInput] = useState('');
+  const [hermesProfileLoading, setHermesProfileLoading] = useState(false);
+  const [hermesProfileEditing, setHermesProfileEditing] = useState(false);
+
   // 二维码登录相关状态 / QR code login related state
   const [qrUrl, setQrUrl] = useState<string | null>(null);
   const [qrExpiresAt, setQrExpiresAt] = useState<number | null>(null);
@@ -163,6 +169,47 @@ const WebuiModalContent: React.FC = () => {
   useEffect(() => {
     void loadStatus();
   }, [loadStatus]);
+
+  // 加载 Hermes Profile 配置 / Load Hermes Profile config
+  useEffect(() => {
+    const loadHermesProfile = async () => {
+      try {
+        const resp = await fetch('/api/auth/hermes-profile');
+        const data = await resp.json();
+        if (data.success) {
+          setHermesProfile(data.hermesProfile ?? null);
+          setHermesProfileInput(data.hermesProfile ?? '');
+        }
+      } catch {
+        // API not available (e.g. single-user mode without auth) — ignore
+      }
+    };
+    void loadHermesProfile();
+  }, []);
+
+  // 保存 Hermes Profile / Save Hermes Profile
+  const handleSaveHermesProfile = useCallback(async () => {
+    setHermesProfileLoading(true);
+    try {
+      const resp = await fetch('/api/auth/hermes-profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hermesProfile: hermesProfileInput.trim() || null }),
+      });
+      const data = await resp.json();
+      if (data.success) {
+        setHermesProfile(data.hermesProfile ?? null);
+        setHermesProfileEditing(false);
+        Message.success(t('settings.webui.hermesProfileSaved', 'Hermes Profile saved'));
+      } else {
+        Message.error(data.message || t('settings.webui.operationFailed'));
+      }
+    } catch {
+      Message.error(t('settings.webui.operationFailed'));
+    } finally {
+      setHermesProfileLoading(false);
+    }
+  }, [hermesProfileInput, t]);
 
   // 监听状态变更事件 / Listen to status change events
   useEffect(() => {
@@ -804,6 +851,62 @@ const WebuiModalContent: React.FC = () => {
                 </Button>
               </Tooltip>
             </div>
+          </div>
+
+          {/* Hermes Profile 多租户路由 / Multi-tenant routing */}
+          <div className='border-t border-line my-12px' />
+          <div className='text-14px font-500 mb-4px text-t-primary'>
+            {t('settings.webui.hermesProfileTitle', 'Hermes Profile')}
+          </div>
+          <div className='text-12px text-t-tertiary mb-8px'>
+            {t('settings.webui.hermesProfileDesc', 'Route this user to an isolated Hermes profile. Each profile has independent config, memory, skills, and sessions.')}
+          </div>
+          <div className='flex items-center gap-8px'>
+            {hermesProfileEditing ? (
+              <>
+                <Input
+                  size='small'
+                  placeholder='e.g. alice'
+                  value={hermesProfileInput}
+                  onChange={setHermesProfileInput}
+                  style={{ width: 200 }}
+                  disabled={hermesProfileLoading}
+                />
+                <Button
+                  size='mini'
+                  type='primary'
+                  onClick={handleSaveHermesProfile}
+                  loading={hermesProfileLoading}
+                >
+                  {t('common.save', 'Save')}
+                </Button>
+                <Button
+                  size='mini'
+                  onClick={() => { setHermesProfileEditing(false); setHermesProfileInput(hermesProfile ?? ''); }}
+                  disabled={hermesProfileLoading}
+                >
+                  {t('common.cancel', 'Cancel')}
+                </Button>
+              </>
+            ) : (
+              <>
+                <div className='inline-flex items-center gap-8px rd-100px border border-line bg-fill-1 px-10px py-4px min-w-0'>
+                  <span className='text-14px text-t-primary truncate'>
+                    {hermesProfile || t('settings.webui.hermesProfileNone', 'Not set (default)')}
+                  </span>
+                </div>
+                <Tooltip content={t('settings.webui.hermesProfileEdit', 'Edit profile')}>
+                  <Button
+                    type='text'
+                    size='mini'
+                    className='rd-100px !px-6px inline-flex items-center !h-24px'
+                    onClick={() => { setHermesProfileEditing(true); setHermesProfileInput(hermesProfile ?? ''); }}
+                  >
+                    <EditTwo size={14} />
+                  </Button>
+                </Tooltip>
+              </>
+            )}
           </div>
 
           {/* 二维码登录（仅服务器运行且允许远程访问时显示）/ QR Code Login (only when server running and remote access allowed) */}

@@ -142,6 +142,7 @@ export function registerAuthRoutes(app: Express): void {
         user: {
           id: user.id,
           username: user.username,
+          hermesProfile: user.hermes_profile ?? null,
         },
         token,
       });
@@ -437,6 +438,154 @@ export function registerAuthRoutes(app: Express): void {
    */
   app.get('/qr-login', (_req: Request, res: Response) => {
     res.send(QR_LOGIN_PAGE_HTML);
+  });
+
+  // ── Hermes Profile Management (Multi-tenant Routing) ──────────────
+
+  /**
+   * Validate hermesProfile value: must be a safe relative name (no path traversal).
+   * Only alphanumeric, hyphens, underscores, and dots are allowed.
+   * Absolute paths are rejected to prevent directory traversal attacks.
+   * @param hermesProfile - Profile name to validate
+   * @returns Error message if invalid, null if valid
+   */
+  function validateHermesProfile(hermesProfile: string | null): string | null {
+    if (hermesProfile === null) return null;
+    if (typeof hermesProfile !== 'string') return 'hermesProfile must be a string or null';
+    if (hermesProfile.length === 0) return null; // empty string treated as null
+    if (hermesProfile.length > 64) return 'hermesProfile must be at most 64 characters';
+    // Reject absolute paths to prevent path traversal
+    if (hermesProfile.startsWith('/')) return 'hermesProfile cannot be an absolute path';
+    // Only allow safe characters: letters, numbers, hyphens, underscores, dots
+    if (!/^[a-zA-Z0-9._-]+$/.test(hermesProfile)) {
+      return 'hermesProfile can only contain letters, numbers, dots, hyphens, and underscores';
+    }
+    // Block path traversal patterns
+    if (hermesProfile.includes('..')) return 'hermesProfile cannot contain ".."';
+    return null;
+  }
+
+  /**
+   * Check if the requesting user is an admin (system user).
+   * Admin is the primary WebUI user returned by getPrimaryWebUIUser().
+   * @param userId - User ID to check
+   * @returns true if the user is admin
+   */
+  async function isAdminUser(userId: string): Promise<boolean> {
+    try {
+      const primaryUser = await UserRepository.getPrimaryWebUIUser();
+      return primaryUser?.id === userId;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 获取当前用户的 Hermes Profile
+   * GET /api/auth/hermes-profile
+   */
+  app.get('/api/auth/hermes-profile', AuthMiddleware.authenticateToken, async (req: Request, res: Response) => {
+    try {
+      const userId = (req as any).user?.userId;
+      if (!userId) {
+        res.status(401).json({ success: false, message: 'Not authenticated' });
+        return;
+      }
+      const profile = await UserRepository.getHermesProfile(userId);
+      res.json({ success: true, hermesProfile: profile });
+    } catch (error) {
+      console.error('Get hermes profile error:', error);
+      res.status(500).json({ success: false, message: 'Internal server error' });
+    }
+  });
+
+  /**
+   * 更新当前用户的 Hermes Profile
+   * PUT /api/auth/hermes-profile
+   * Body: { hermesProfile: string | null }
+   */
+  app.put('/api/auth/hermes-profile', AuthMiddleware.authenticateToken, apiRateLimiter, async (req: Request, res: Response) => {
+    try {
+      const userId = (req as any).user?.userId;
+      if (!userId) {
+        res.status(401).json({ success: false, message: 'Not authenticated' });
+        return;
+      }
+      const { hermesProfile: rawProfile } = req.body;
+      // Trim before validation so whitespace-only input is treated as null
+      const hermesProfile = typeof rawProfile === 'string' ? rawProfile.trim() : rawProfile;
+      const validationError = validateHermesProfile(hermesProfile);
+      if (validationError) {
+        res.status(400).json({ success: false, message: validationError });
+        return;
+      }
+      const profileValue = hermesProfile || null;
+      await UserRepository.updateHermesProfile(userId, profileValue);
+      // Re-issue token with updated profile so it takes effect immediately
+      const user = await UserRepository.findById(userId);
+      if (user) {
+        const token = await AuthService.generateToken(user);
+        res.cookie(AUTH_CONFIG.COOKIE.NAME, token, {
+          ...getCookieOptions(req),
+          maxAge: AUTH_CONFIG.TOKEN.COOKIE_MAX_AGE,
+        });
+        res.json({ success: true, hermesProfile: profileValue, token });
+      } else {
+        res.json({ success: true, hermesProfile: profileValue });
+      }
+    } catch (error) {
+      console.error('Update hermes profile error:', error);
+      res.status(500).json({ success: false, message: 'Internal server error' });
+    }
+  });
+
+  /**
+   * 管理员：获取任意用户的 Hermes Profile
+   * GET /api/auth/users/:userId/hermes-profile
+   * Requires admin (system user) privileges.
+   */
+  app.get('/api/auth/users/:userId/hermes-profile', AuthMiddleware.authenticateToken, async (req: Request, res: Response) => {
+    try {
+      const requestingUserId = (req as any).user?.userId;
+      if (!requestingUserId || !(await isAdminUser(requestingUserId))) {
+        res.status(403).json({ success: false, message: 'Admin access required' });
+        return;
+      }
+      const profile = await UserRepository.getHermesProfile(req.params.userId);
+      res.json({ success: true, hermesProfile: profile });
+    } catch (error) {
+      console.error('Get user hermes profile error:', error);
+      res.status(500).json({ success: false, message: 'Internal server error' });
+    }
+  });
+
+  /**
+   * 管理员：设置任意用户的 Hermes Profile
+   * PUT /api/auth/users/:userId/hermes-profile
+   * Requires admin (system user) privileges.
+   */
+  app.put('/api/auth/users/:userId/hermes-profile', AuthMiddleware.authenticateToken, apiRateLimiter, async (req: Request, res: Response) => {
+    try {
+      const requestingUserId = (req as any).user?.userId;
+      if (!requestingUserId || !(await isAdminUser(requestingUserId))) {
+        res.status(403).json({ success: false, message: 'Admin access required' });
+        return;
+      }
+      const { hermesProfile: rawProfile } = req.body;
+      // Trim before validation so whitespace-only input is treated as null
+      const hermesProfile = typeof rawProfile === 'string' ? rawProfile.trim() : rawProfile;
+      const validationError = validateHermesProfile(hermesProfile);
+      if (validationError) {
+        res.status(400).json({ success: false, message: validationError });
+        return;
+      }
+      const profileValue = hermesProfile || null;
+      await UserRepository.updateHermesProfile(req.params.userId, profileValue);
+      res.json({ success: true, hermesProfile: profileValue });
+    } catch (error) {
+      console.error('Update user hermes profile error:', error);
+      res.status(500).json({ success: false, message: 'Internal server error' });
+    }
   });
 }
 

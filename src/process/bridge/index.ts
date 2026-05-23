@@ -14,7 +14,7 @@ import { initApplicationBridge } from './applicationBridge';
 import { initAuthBridge } from './authBridge';
 import { initBedrockBridge } from './bedrockBridge';
 import { initChannelBridge } from './channelBridge';
-import { initConversationBridge } from './conversationBridge';
+import { initConversationBridge, type HermesProfileResolver } from './conversationBridge';
 import { initCronBridge } from './cronBridge';
 import { initDatabaseBridge } from './databaseBridge';
 import { initDialogBridge } from './dialogBridge';
@@ -62,7 +62,17 @@ export function initAllBridges(deps: BridgeDependencies): void {
   initShellBridge();
   initFsBridge();
   initFileWatchBridge();
-  initConversationBridge(deps.conversationService, deps.workerTaskManager, deps.teamSessionService);
+  // Multi-tenant profile resolver: resolves the primary WebUI user's hermes_profile
+  const hermesProfileResolver: HermesProfileResolver = async () => {
+    try {
+      const { UserRepository } = await import('@process/webserver/auth/repository/UserRepository');
+      const primaryUser = await UserRepository.getPrimaryWebUIUser();
+      return primaryUser?.hermes_profile ?? null;
+    } catch {
+      return null;
+    }
+  };
+  initConversationBridge(deps.conversationService, deps.workerTaskManager, deps.teamSessionService, hermesProfileResolver);
   initApplicationBridge(deps.workerTaskManager);
   initGeminiConversationBridge(deps.workerTaskManager);
   // 额外的 Gemini 辅助桥（订阅检测等）需要在对话桥初始化后可用 / extra helpers after core bridges

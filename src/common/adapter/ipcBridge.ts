@@ -980,6 +980,13 @@ export interface ICreateConversationParams {
     excludeBuiltinSkills?: string[];
     /** Team ownership — conversations with teamId are hidden from the sidebar */
     teamId?: string;
+    /**
+     * Hermes profile name for multi-tenant routing.
+     * When set, the Hermes subprocess is launched with HERMES_HOME pointing to
+     * the profile directory (~/.hermes-profiles/<name> or an absolute path).
+     * This isolates config, memory, skills, and sessions per user.
+     */
+    hermesProfile?: string;
   };
 }
 interface IResetConversationParams {

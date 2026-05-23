@@ -51,10 +51,13 @@ const VALID_CONVERSATION_TYPES = new Set<TChatConversation['type']>([
   'aionrs',
 ]);
 
+export type HermesProfileResolver = () => Promise<string | null>;
+
 export function initConversationBridge(
   conversationService: IConversationService,
   workerTaskManager: IWorkerTaskManager,
-  teamSessionService?: TeamSessionService
+  teamSessionService?: TeamSessionService,
+  hermesProfileResolver?: HermesProfileResolver
 ): void {
   const sideQuestionService = new ConversationSideQuestionService(conversationService);
 
@@ -135,6 +138,20 @@ export function initConversationBridge(
         params.type === 'codex'
           ? { ...params, type: 'acp' as const, extra: { ...params.extra, backend: 'codex' as const } }
           : params;
+
+      // Inject hermesProfile from the profile resolver for multi-tenant routing
+      // If the frontend already set hermesProfile in extra, respect that (takes priority).
+      if (!createParams.extra?.hermesProfile && hermesProfileResolver) {
+        try {
+          const profile = await hermesProfileResolver();
+          if (profile) {
+            createParams.extra = { ...createParams.extra, hermesProfile: profile };
+          }
+        } catch {
+          // Profile resolver failed (e.g. single-user mode) — skip profile injection
+        }
+      }
+
       const conversation = await conversationService.createConversation({
         ...createParams,
         source: 'aionui',

@@ -74,6 +74,11 @@ interface AcpAgentManagerData {
   sandboxMode?: CodexSandboxMode;
   /** Pending config option selections from Guid page (applied after session creation) */
   pendingConfigOptions?: Record<string, string>;
+  /**
+   * Hermes profile name for multi-tenant routing.
+   * When set, HERMES_HOME is injected into the subprocess environment.
+   */
+  hermesProfile?: string;
 }
 
 type BufferedStreamTextMessage = {
@@ -911,6 +916,7 @@ ${collectedResponses.join('\n')}`;
           customEnv: customEnv,
           yoloMode: yoloMode,
           agentName: data.agentName,
+          hermesProfile: data.hermesProfile,
           acpSessionId: data.acpSessionId,
           acpSessionUpdatedAt: data.acpSessionUpdatedAt,
           currentModelId: this.persistedModelId ?? undefined,

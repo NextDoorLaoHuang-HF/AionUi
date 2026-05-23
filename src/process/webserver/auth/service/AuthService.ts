@@ -14,6 +14,8 @@ import { AUTH_CONFIG } from '../../config/constants';
 interface TokenPayload {
   userId: string;
   username: string;
+  /** Hermes profile for multi-tenant routing / 多租户路由的 Hermes 配置文件 */
+  hermesProfile?: string | null;
   tokenId: string;
   iat?: number;
   exp?: number;
@@ -233,10 +235,11 @@ export class AuthService {
    * 生成 WebUI 使用的标准会话 Token
    * Generate standard WebUI session token
    */
-  public static async generateToken(user: Pick<AuthUser, 'id' | 'username'>): Promise<string> {
+  public static async generateToken(user: Pick<AuthUser, 'id' | 'username' | 'hermes_profile'>): Promise<string> {
     const payload: TokenPayload = {
       userId: user.id,
       username: user.username,
+      hermesProfile: user.hermes_profile ?? undefined,
       tokenId: crypto.randomUUID(),
     };
 
@@ -365,6 +368,7 @@ export class AuthService {
     return this.generateToken({
       id: this.normalizeUserId(decoded.userId),
       username: decoded.username,
+      hermes_profile: decoded.hermesProfile ?? null,
     });
   }
 

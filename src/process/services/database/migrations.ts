@@ -1214,6 +1214,31 @@ const migration_v26: IMigration = {
 };
 
 /**
+ * Migration v26 -> v27: Add hermes_profile column to users table
+ * for multi-tenant routing (different users → different Hermes profiles)
+ */
+const migration_v27: IMigration = {
+  version: 27,
+  name: 'Add hermes_profile to users',
+  up: (db) => {
+    db.exec('ALTER TABLE users ADD COLUMN hermes_profile TEXT');
+    console.log('[Migration v27] Added hermes_profile column to users table');
+  },
+  down: (db) => {
+    // Recreate table without hermes_profile column (SQLite ≥ 3.35.0 supports DROP COLUMN,
+    // but table rebuild is the safest cross-version approach)
+    db.exec(
+      'CREATE TABLE users_backup AS SELECT id, username, email, password_hash, avatar_path, jwt_secret, created_at, updated_at, last_login FROM users'
+    );
+    db.exec('DROP TABLE users');
+    db.exec('ALTER TABLE users_backup RENAME TO users');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)');
+    console.log('[Migration v27] Rolled back: Removed hermes_profile column from users table');
+  },
+};
+
+/**
  * All migrations in order
  */
 // prettier-ignore
@@ -1222,7 +1247,7 @@ export const ALL_MIGRATIONS: IMigration[] = [
   migration_v7, migration_v8, migration_v9, migration_v10, migration_v11, migration_v12,
   migration_v13, migration_v14, migration_v15, migration_v16, migration_v17, migration_v18,
   migration_v19, migration_v20, migration_v21, migration_v22, migration_v23, migration_v24,
-  migration_v25, migration_v26,
+  migration_v25, migration_v26, migration_v27,
 ];
 
 /**

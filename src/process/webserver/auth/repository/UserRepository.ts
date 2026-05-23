@@ -14,7 +14,7 @@ import type { IUser, IQueryResult } from '@process/services/database/types';
  */
 export type AuthUser = Pick<
   IUser,
-  'id' | 'username' | 'password_hash' | 'jwt_secret' | 'created_at' | 'updated_at' | 'last_login'
+  'id' | 'username' | 'password_hash' | 'jwt_secret' | 'hermes_profile' | 'created_at' | 'updated_at' | 'last_login'
 >;
 
 /**
@@ -43,6 +43,7 @@ function mapUser(row: IUser): AuthUser {
     username: row.username,
     password_hash: row.password_hash,
     jwt_secret: row.jwt_secret ?? null,
+    hermes_profile: row.hermes_profile ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
     last_login: row.last_login ?? null,
@@ -224,6 +225,38 @@ export const UserRepository = {
     const result = db.updateUserJwtSecret(userId, jwtSecret);
     if (!result.success) {
       throw new Error(result.error || 'Failed to update JWT secret');
+    }
+  },
+
+  /**
+   * 获取用户的 Hermes profile 名称
+   * Get user's Hermes profile name
+   * @param userId - 用户 ID / User ID
+   * @returns Hermes profile 名称或 null / Hermes profile name or null
+   */
+  async getHermesProfile(userId: string): Promise<string | null> {
+    const db = await getDatabase();
+    const result = db.getUser(userId);
+    if (!result.success || !result.data) {
+      return null;
+    }
+    return result.data.hermes_profile ?? null;
+  },
+
+  /**
+   * 更新用户的 Hermes profile 映射
+   * Update user's Hermes profile mapping for multi-tenant routing
+   * @param userId - 用户 ID / User ID
+   * @param profile - Hermes profile 名称（null 表示清除）/ Hermes profile name (null to clear)
+   */
+  async updateHermesProfile(userId: string, profile: string | null): Promise<void> {
+    const db = await getDatabase();
+    const result = db.run(
+      'UPDATE users SET hermes_profile = ?, updated_at = ? WHERE id = ?',
+      [profile, Date.now(), userId]
+    );
+    if (!result.success) {
+      throw new Error(result.error || 'Failed to update hermes profile');
     }
   },
 };

@@ -28,6 +28,8 @@ import type {
 } from '@/common/types/acpTypes';
 import { AcpErrorType, createAcpError } from '@/common/types/acpTypes';
 import { spawn } from 'child_process';
+import * as os from 'os';
+import * as fsSync from 'fs';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { ProcessConfig } from '@process/utils/initStorage';
@@ -86,6 +88,12 @@ export interface AcpAgentConfig {
     yoloMode?: boolean;
     /** Display name for the agent (from extension or custom config) / Agent 显示名称 */
     agentName?: string;
+    /**
+     * Hermes profile name for multi-tenant routing.
+     * When set, HERMES_HOME is injected into the subprocess environment
+     * pointing to ~/.hermes-profiles/<name> (or an absolute path).
+     */
+    hermesProfile?: string;
     /** ACP session ID for resume support / ACP session ID 用于会话恢复 */
     acpSessionId?: string;
     /** Conversation ID that owns the ACP session / 拥有该 ACP session 的会话 ID */
@@ -122,6 +130,12 @@ export class AcpAgent {
     yoloMode?: boolean;
     /** Display name for the agent (from extension or custom config) / Agent 显示名称 */
     agentName?: string;
+    /**
+     * Hermes profile name for multi-tenant routing.
+     * When set, HERMES_HOME is injected into the subprocess environment
+     * pointing to ~/.hermes-profiles/<name> (or an absolute path).
+     */
+    hermesProfile?: string;
     /** ACP session ID for resume support / ACP session ID 用于会话恢复 */
     acpSessionId?: string;
     /** Conversation ID that owns the ACP session / 拥有该 ACP session 的会话 ID */
@@ -223,6 +237,53 @@ export class AcpAgent {
   }
 
   /**
+   * Build custom environment variables with HERMES_HOME injected
+   * when hermesProfile is set on this agent.
+   * Profile resolution: relative name → ~/.hermes-profiles/<name>
+   * Absolute paths are rejected for security (path traversal prevention).
+   * Auto-creates the profile directory structure if it doesn't exist.
+   */
+  private async buildCustomEnvWithProfile(): Promise<Record<string, string> | undefined> {
+    const profile = this.extra.hermesProfile;
+    if (!profile) return this.extra.customEnv;
+
+    // Security: reject absolute paths to prevent directory traversal
+    if (profile.startsWith('/')) {
+      console.warn(`[AcpAgent] Rejected absolute path in hermesProfile: "${profile}". Only relative names are allowed.`);
+      return this.extra.customEnv;
+    }
+
+    // Security: validate profile name format
+    if (!/^[a-zA-Z0-9._-]+$/.test(profile) || profile.includes('..')) {
+      console.warn(`[AcpAgent] Rejected invalid hermesProfile: "${profile}". Only alphanumeric, dots, hyphens, and underscores are allowed.`);
+      return this.extra.customEnv;
+    }
+
+    const hermesHome = path.join(os.homedir(), '.hermes-profiles', profile);
+
+    // Auto-create profile directory structure (matches Hermes _PROFILE_DIRS)
+    try {
+      if (!fsSync.existsSync(hermesHome)) {
+        const dirs = ['memories', 'sessions', 'skills', 'skins', 'logs', 'plans', 'workspace', 'cron', 'home'];
+        await fs.mkdir(hermesHome, { recursive: true });
+        for (const dir of dirs) {
+          await fs.mkdir(path.join(hermesHome, dir), { recursive: true });
+        }
+        console.log(`[AcpAgent] Created Hermes profile directory: ${hermesHome}`);
+      }
+    } catch (err) {
+      console.warn(`[AcpAgent] Failed to create profile directory ${hermesHome}:`, err);
+    }
+
+    console.log(`[AcpAgent] Injecting HERMES_HOME=${hermesHome} for profile "${profile}"`);
+
+    return {
+      ...this.extra.customEnv,
+      HERMES_HOME: hermesHome,
+    };
+  }
+
+  /**
    * Check if a tool is a chrome-devtools navigation tool
    * 检查工具是否为 chrome-devtools 导航工具
    *
@@ -271,6 +332,8 @@ export class AcpAgent {
       this.emitStatusMessage('connecting');
 
       const connectStart = Date.now();
+      // Build customEnv with HERMES_HOME if hermesProfile is set
+      const envWithProfile = await this.buildCustomEnvWithProfile();
       const tryConnect = async () => {
         const connectTimeoutMs = this.getConnectTimeoutMs();
         let connectTimeoutId: NodeJS.Timeout | null = null;
@@ -288,7 +351,7 @@ export class AcpAgent {
               this.extra.cliPath,
               this.extra.workspace,
               this.extra.customArgs,
-              this.extra.customEnv
+              envWithProfile
             ),
             connectTimeoutPromise,
           ]);

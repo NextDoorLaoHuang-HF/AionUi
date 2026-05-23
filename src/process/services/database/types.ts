@@ -24,6 +24,8 @@ export interface IUser {
   password_hash: string;
   avatar_path?: string;
   jwt_secret?: string | null;
+  /** Hermes profile name for multi-tenant routing / 多租户路由的 Hermes 配置文件名 */
+  hermes_profile?: string | null;
   created_at: number;
   updated_at: number;
   last_login?: number | null;
