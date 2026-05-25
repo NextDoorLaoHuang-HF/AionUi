@@ -486,7 +486,7 @@ export function registerAuthRoutes(app: Express): void {
    */
   app.get('/api/auth/hermes-profile', AuthMiddleware.authenticateToken, async (req: Request, res: Response) => {
     try {
-      const userId = (req as any).user?.userId;
+      const userId = req.user!.id;
       if (!userId) {
         res.status(401).json({ success: false, message: 'Not authenticated' });
         return;
@@ -546,12 +546,12 @@ export function registerAuthRoutes(app: Express): void {
    */
   app.get('/api/auth/users/:userId/hermes-profile', AuthMiddleware.authenticateToken, async (req: Request, res: Response) => {
     try {
-      const requestingUserId = (req as any).user?.userId;
+      const requestingUserId = req.user!.id;
       if (!requestingUserId || !(await isAdminUser(requestingUserId))) {
         res.status(403).json({ success: false, message: 'Admin access required' });
         return;
       }
-      const profile = await UserRepository.getHermesProfile(req.params.userId);
+      const profile = await UserRepository.getHermesProfile(req.params.userId as string);
       res.json({ success: true, hermesProfile: profile });
     } catch (error) {
       console.error('Get user hermes profile error:', error);
@@ -566,7 +566,7 @@ export function registerAuthRoutes(app: Express): void {
    */
   app.put('/api/auth/users/:userId/hermes-profile', AuthMiddleware.authenticateToken, apiRateLimiter, async (req: Request, res: Response) => {
     try {
-      const requestingUserId = (req as any).user?.userId;
+      const requestingUserId = req.user!.id;
       if (!requestingUserId || !(await isAdminUser(requestingUserId))) {
         res.status(403).json({ success: false, message: 'Admin access required' });
         return;
@@ -580,7 +580,7 @@ export function registerAuthRoutes(app: Express): void {
         return;
       }
       const profileValue = hermesProfile || null;
-      await UserRepository.updateHermesProfile(req.params.userId, profileValue);
+      await UserRepository.updateHermesProfile(req.params.userId as string, profileValue);
       res.json({ success: true, hermesProfile: profileValue });
     } catch (error) {
       console.error('Update user hermes profile error:', error);

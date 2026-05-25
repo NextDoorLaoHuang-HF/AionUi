@@ -1227,13 +1227,19 @@ const migration_v27: IMigration = {
   down: (db) => {
     // Recreate table without hermes_profile column (SQLite ≥ 3.35.0 supports DROP COLUMN,
     // but table rebuild is the safest cross-version approach)
+    // Preserve ALL existing indexes by collecting them before the rebuild.
+    const indexRows = db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name='users' AND sql IS NOT NULL")
+      .all() as Array<{ name: string; sql: string }>;
     db.exec(
       'CREATE TABLE users_backup AS SELECT id, username, email, password_hash, avatar_path, jwt_secret, created_at, updated_at, last_login FROM users'
     );
     db.exec('DROP TABLE users');
     db.exec('ALTER TABLE users_backup RENAME TO users');
-    db.exec('CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)');
-    db.exec('CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)');
+    // Re-create all indexes that existed before the rebuild
+    for (const idx of indexRows) {
+      db.exec(idx.sql);
+    }
     console.log('[Migration v27] Rolled back: Removed hermes_profile column from users table');
   },
 };
